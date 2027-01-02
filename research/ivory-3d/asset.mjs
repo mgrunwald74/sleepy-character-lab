@@ -3,30 +3,35 @@ import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import assert from 'node:assert/strict'
 
-export const filename = 'Ivory-Refined-V3.9.glb'
-export const page = new URL('./Ivory-V3.9.html', import.meta.url)
-export const tag = '<script type="application/octet-stream" id="model">'
-export const digest = '8bd5615a7d91c77af2446b0d8181c7397a6c8d8cea7a7935f5a5af65d6ca4d2f'
+// The separate full-body study and the mesh tests still consume the original input.
+export { readPayload } from './refine/source.mjs'
 
-export function verify(model) {
-  assert.equal(model.toString('ascii', 0, 4), 'glTF')
-  assert.equal(model.readUInt32LE(4), 2)
-  assert.equal(model.readUInt32LE(8), model.length)
-  assert.equal(
-    createHash('sha256').update(model).digest('hex'),
-    digest,
-    'Expected the approved Ivory V3.9 model',
-  )
-  return model
+export const filename = 'Ivory-Refined-V4.6.glb'
+export const page = new URL('./Ivory-V4.6.html', import.meta.url)
+export const checksums = {
+  model: 'f5b07e9474a35cffac58a76701f75f1544efe6be628215f66123e3a40a527dd5',
+  transport: '18f47d378580a653469fcf74e5f03e87ddff5832217d800da0d4dc4db914a2f4',
+  shade: 'c0be4b9a6e6e5a0aafc089b46d40458b91a1503ad5edb7dceb79aee48ab8598e',
+  flow: 'c94f90cf3b9b13b249bf94c0dea8d236c071f14352f4addec792cc799f774659',
 }
-
-// Reuse the approved compressed stream when rebuilding the viewer in a fresh checkout.
-export function readPayload(html = readFileSync(page, 'utf8')) {
-  const start = html.indexOf(tag)
-  assert(start >= 0 && start === html.lastIndexOf(tag), 'Expected one embedded model')
+export function verify(bytes, name = 'model') {
+  assert.equal(
+    createHash('sha256').update(bytes).digest('hex'),
+    checksums[name],
+    'Expected the approved Ivory V4.6 ' + name,
+  )
+  return bytes
+}
+export function tag(name) {
+  return '<script type="application/octet-stream" id="' + name + '">'
+}
+export function readBlock(name, html = readFileSync(page, 'utf8')) {
+  const marker = tag(name)
+  const start = html.indexOf(marker)
+  assert(start >= 0 && start === html.lastIndexOf(marker), 'Expected one embedded ' + name)
   const end = html.indexOf('</script>', start)
   assert(end > start)
-  const payload = Buffer.from(html.slice(start + tag.length, end), 'base64')
-  verify(gunzipSync(payload))
-  return payload
+  const data = Buffer.from(html.slice(start + marker.length, end), 'base64')
+  verify(gunzipSync(data), name)
+  return data
 }

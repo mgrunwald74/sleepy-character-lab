@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gunzipSync } from 'node:zlib'
-import { filename, tag, verify } from '../asset.mjs'
+import { filename, tag, verify } from './source.mjs'
+import { finishProfile } from '../v46/build.mjs'
 import { base } from './mesh.mjs'
 
 function previousMesh() {
@@ -41,9 +42,11 @@ try {
     const script = fileURLToPath(new URL('./' + stage + '.mjs', import.meta.url))
     execFileSync(process.execPath, [script], { cwd, stdio: 'inherit' })
   }
-  const result = verify(readFileSync(join(cwd, filename)))
+  const intermediate = join(cwd, filename)
+  verify(readFileSync(intermediate))
+  const result = finishProfile(intermediate)
   if (process.argv[3]) writeFileSync(process.argv[3], result, { flag: 'wx' })
-  console.log('Verified', filename, result.length, 'bytes')
+  console.log('Verified Ivory V4.6', result.length, 'bytes')
 } finally {
   rmSync(cwd, { recursive: true, force: true })
 }

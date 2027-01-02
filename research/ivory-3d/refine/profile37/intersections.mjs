@@ -1,10 +1,10 @@
-// Compare actual non-adjacent triangle crossings against V3.3, including
+// Compare actual non-adjacent triangle crossings between revisions, including
 // contact between different materials. Shared edges are excluded. A strict
 // segment/triangle crossing ignores coplanar overlap and tangential contact.
 import { open, base, output, group, local } from './model.mjs'
 import assert from 'node:assert/strict'
-const a = open(base),
-  b = open(output)
+const a = open(process.argv[2] ?? base),
+  b = open(process.argv[3] ?? output)
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 const cross = (a, b) => [
@@ -45,10 +45,10 @@ for (let gp = 0; gp < 5; gp++) {
   function vertex(i) {
     if (!vertices.has(i)) {
       const orig = [p[i] * 3150, (1.077 - p[i + 1]) * 3150, p[i + 2] * 3150]
-      const now = [orig[0], orig[1], q[i + 2] * 3150]
+      const now = [q[i] * 3150, (1.077 - q[i + 1]) * 3150, q[i + 2] * 3150]
       const key = orig.join()
-      if (weld.has(key)) assert.equal(weld.get(key), now[2])
-      else weld.set(key, now[2])
+      if (weld.has(key)) assert.equal(weld.get(key), now.join())
+      else weld.set(key, now.join())
       vertices.set(i, { orig, now, key })
     }
     return vertices.get(i)
@@ -60,7 +60,7 @@ for (let gp = 0; gp < 5; gp++) {
     if (
       Math.max(p[a + 1], p[b + 1], p[c + 1]) < 1.0 ||
       Math.min(p[a + 1], p[b + 1], p[c + 1]) > 1.115 ||
-      Math.max(p[a + 2], p[b + 2], p[c + 2]) < 0.019 ||
+      Math.max(p[a + 2], p[b + 2], p[c + 2]) < 0.017 ||
       Math.min(p[a + 2], p[b + 2], p[c + 2]) > 0.076 ||
       Math.min(p[a], p[b], p[c]) > 0.06 ||
       Math.max(p[a], p[b], p[c]) < -0.06
@@ -69,7 +69,7 @@ for (let gp = 0; gp < 5; gp++) {
     const v = [vertex(a), vertex(b), vertex(c)]
     const orig = v.map((w) => w.orig),
       now = v.map((w) => w.now)
-    const moved = v.some((w) => w.orig[2] !== w.now[2])
+    const moved = v.some((w) => w.orig.some((v, k) => v !== w.now[k]))
     if (moved) {
       changed++
       const n = normal(orig),

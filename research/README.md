@@ -24,11 +24,11 @@ V4-A.6 从 16 个固定视角生成 192 帧，先处理前后脚的遮挡、侧�
 - [ivory-360-v4a/](ivory-360-v4a/) 保存 V4-A.6 的补帧、校正和复核工具。原始素材与实验输入仅保存在本机，不随仓库分发。
 - [校验清单](checksums.sha256) 覆盖仓库里的三个成品。在本目录运行 `shasum -a 256 -c checksums.sha256` 可验证文件完整性。
 
-## Ivory 3D 模型 · V3.9
+## Ivory 3D 模型 · V4.6
 
-[下载单文件离线演示（约 89 MiB）](https://github.com/sleepy-zone/sleepy-character-lab/raw/refs/heads/main/research/ivory-3d/Ivory-V3.9.html) · [操作与构建说明](ivory-3d/README.md)
+[在线体验](https://sleepy-ivory.pages.dev/) · [下载单文件离线演示（约 92 MiB）](https://github.com/sleepy-zone/sleepy-character-lab/raw/refs/heads/main/research/ivory-3d/Ivory-V4.6.html) · [操作与构建说明](ivory-3d/README.md)
 
-在浏览器中打开下载的 HTML 即可自由旋转、俯仰和缩放。可切换到袖口、鞋履和前后脚镜头查看细节，点击右上角「下载 GLB」导出 V3.9 模型。
+在浏览器中打开下载的 HTML 即可自由旋转、俯仰和缩放。可切换到面部、袖口、鞋履和前后脚镜头查看细节，点击右上角「下载 GLB」导出 V4.6 模型。
 
 ## 丝袜材质调研
 

@@ -1,5 +1,13 @@
 import * as T from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { makeStudio } from './v4/studio.js'
+import { prepareCrop } from './v41/crop.js'
+import { installHair } from './v41/hair.js'
+import { relight } from './v43/relight.js'
+import { softenBrows } from './v43/brows.js'
+import { installGroom } from './v44/material.js'
+import { installOptics } from './v46/optics.js'
+
 const $ = (s) => document.querySelector(s),
   all = (s) => document.querySelectorAll(s)
 const stage = $('#stage'),
@@ -9,10 +17,10 @@ const shotDefs = {
   all: [0.583, 1.29, 0.41],
   portrait: [0.9, 0.61, 0.394],
   face: [1.071, 0.208, 0.193],
-  eyes: [1.077, 0.077, 0.102, -0.009, 0.035],
+  eyes: [1.072, 0.075, 0.099, -0.009, 0.039],
   mouth: [1.041, 0.064, 0.081, 0, 0.041],
   nose: [1.057, 0.064, 0.078, -0.0048, 0.0465],
-  detail: [1.062, 0.127, 0.128, -0.006, 0.03],
+  detail: [1.063, 0.126, 0.131, -0.005, 0.021],
   feet: [0.059, 0.144, 0.239, 0.033, 0.044, 0.19],
   near: [0.035, 0.086, 0.114, 0.091, 0.097, 0.265],
   far: [0.032, 0.086, 0.114, -0.02, 0.004, 0.265],
@@ -30,15 +38,19 @@ let shot = 'face',
   ready = false
 let W, H, gl, camera, scene
 const loader = new GLTFLoader()
-const lights = []
-let angled = false
+let studio, groom, crop
+const clay = new T.MeshStandardMaterial({ color: 0xbcb9b6, roughness: 0.84 })
+const ribbons = []
+let angled = false,
+  gray = false
+$('#clay').onclick = () => {
+  gray = !gray
+  $('#clay').setAttribute('aria-pressed', gray)
+  draw()
+}
 $('#light').onclick = () => {
   if (!ready) return
   angled = !angled
-  lights.forEach(
-    (l, i) => (l.intensity = angled ? [1.22, 2.46, 0.31, 2.04][i] : [2.02, 1.24, 0.72, 1.32][i]),
-  )
-  lights[1].position.set(...(angled ? [-5, 3.5, 3.8] : [-3.5, 5.4, 5.5]))
   $('#light span').textContent = angled ? '侧光' : '柔光'
   draw()
 }
@@ -55,19 +67,37 @@ function unpack(s) {
   el.remove()
   return buf.subarray(0, off)
 }
+// The offline build folds IVORY_PARTS to null and keeps its base64 payload in the page.
+let received = 0
+const total =
+  IVORY_PARTS &&
+  Object.values(IVORY_PARTS)
+    .flat()
+    .reduce((sum, [, n]) => sum + n, 0)
+async function fetchPart([path, size]) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const response = await fetch(path, { cache: attempt ? 'reload' : 'default' })
+      if (!response.ok) throw new Error('HTTP ' + response.status)
+      const bytes = await response.arrayBuffer()
+      if (bytes.byteLength !== size) throw new Error('资源不完整')
+      received += size
+      if (!$('#loading i').hidden)
+        $('#loading span').textContent =
+          '正在载入 3D 模型 · ' + Math.floor((100 * received) / total) + '%'
+      return bytes
+    } catch (error) {
+      if (attempt) throw error
+    }
+  }
+}
 async function inflate(name) {
-  const payload = unpack(name)
+  const parts = IVORY_PARTS ? await Promise.all(IVORY_PARTS[name].map(fetchPart)) : [unpack(name)]
   return new Uint8Array(
     await new Response(
-      new Blob([payload]).stream().pipeThrough(new DecompressionStream('gzip')),
+      new Blob(parts).stream().pipeThrough(new DecompressionStream('gzip')),
     ).arrayBuffer(),
   )
-}
-function lamp(color, intensity, x, y, z) {
-  const l = new T.DirectionalLight(color, intensity)
-  l.position.set(x, y, z)
-  scene.add(l)
-  lights.push(l)
 }
 async function start() {
   gl = new T.WebGLRenderer({
@@ -79,19 +109,29 @@ async function start() {
   })
   gl.setClearColor(0, 0)
   gl.outputColorSpace = T.SRGBColorSpace
-  scene = new T.Scene()
   camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.01, 10)
-  lights.push(new T.HemisphereLight(0xfffcfa, 0xf7ebef, 2.02))
-  scene.add(lights[0])
-  lamp(0xfff5ec, 1.24, -3.5, 5.4, 5.5)
-  lamp(0xeef4ff, 0.72, 4, 2, 4.3)
-  lamp(0xfff7ed, 1.32, 3.5, 5, -4)
+  gl.debug.onShaderError = (ctx, program, vs, fs) => {
+    loading.hidden = false
+    $('#loading i').hidden = true
+    $('#loading span').textContent =
+      '材质载入失败 ' +
+      (ctx.getShaderInfoLog(vs) || ctx.getShaderInfoLog(fs) || ctx.getProgramInfoLog(program))
+    ready = false
+  }
+  canvas.addEventListener('webglcontextlost', () => {
+    ready = false
+    loading.hidden = false
+    $('#loading i').hidden = true
+    $('#loading span').textContent = '图形上下文已丢失，请刷新页面重新载入。'
+  })
   await tick()
-  const data = await inflate('model')
+  const [data, transport, shade, flow] = await Promise.all(
+    ['model', 'transport', 'shade', 'flow'].map(inflate),
+  )
   const save = $('#save')
   save.onclick = () => {
     const link = document.createElement('a')
-    link.download = 'Ivory-Refined-V3.9.glb'
+    link.download = 'Ivory-Refined-V4.6.glb'
     link.href = URL.createObjectURL(new Blob([data], { type: 'model/gltf-binary' }))
     link.click()
     setTimeout(() => URL.revokeObjectURL(link.href), 60000)
@@ -100,17 +140,31 @@ async function start() {
   $('#loading span').textContent = '正在准备材质与灯光'
   await tick()
   const model = await loader.parseAsync(data.buffer, '')
-  scene.add(model.scene)
   model.scene.traverse((item) => {
     if (item.material)
       for (let key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap'])
         if (item.material[key])
           item.material[key].anisotropy = Math.min(gl.capabilities.getMaxAnisotropy(), 4)
   })
+  studio = makeStudio(model.scene, transport.buffer, shade)
+  scene = studio.scene
+  relight(scene)
+  const hair = installHair(scene, flow)
+  hair(true, true, false, 1)
+  softenBrows(scene)
+  groom = installGroom(scene, hair)
+  // Groom activates the shadow receiver used by the V4.6 eye material.
+  groom(true, true, false, 1)
+  installOptics(scene)
+  crop = prepareCrop(scene)
+  scene.traverse((o) => {
+    if (o.isMesh && o.geometry.attributes.strandDir) ribbons.push(o)
+  })
   ready = true
   resize()
   refresh()
-  loading.hidden = true
+  await tick()
+  loading.hidden = ready
 }
 function refresh() {
   for (const b of all('[data-shot]')) b.setAttribute('aria-pressed', b.dataset.shot === shot)
@@ -136,7 +190,13 @@ function paint(time = performance.now()) {
       button.setAttribute('aria-pressed', active)
   }
   $('#angle').textContent =
-    angle === 0 ? '0°' : angle === 180 ? '180°' : angle > 180 ? 360 - angle + '° →' : '← ' + angle + '°'
+    angle === 0
+      ? '0°'
+      : angle === 180
+        ? '180°'
+        : angle > 180
+          ? 360 - angle + '° →'
+          : '← ' + angle + '°'
   $('#needle').setAttribute('transform', 'rotate(' + angle + ' 14 14)')
   const height = Math.max(h, (w * H) / W) / zoom
   const y = cy + pan
@@ -151,15 +211,22 @@ function paint(time = performance.now()) {
   camera.left = (-height * W) / H / 2
   camera.right = -camera.left
   camera.updateProjectionMatrix()
+  studio.adjust(angled, 1)
+  groom(true, true, angled, canvas.height)
+  for (const ribbon of ribbons) ribbon.visible = !gray
+  scene.overrideMaterial = gray ? clay : null
+  crop(camera)
   gl.render(scene, camera)
-  if (spin) draw()
+  if (spin && ready) draw()
 }
 function resize() {
   if (ready) {
     W = stage.clientWidth
     H = stage.clientHeight
-    gl.setPixelRatio(Math.min(1.8, Math.max(1.25, devicePixelRatio || 1)))
-    gl.setSize(W, H)
+    const dpr = Math.min(1.8, Math.max(1.25, devicePixelRatio || 1))
+    gl.setSize(2 * Math.ceil((W * dpr) / 2), Math.round(H * dpr), false)
+    canvas.style.width = W + 'px'
+    canvas.style.height = H + 'px'
     draw()
   }
 }
