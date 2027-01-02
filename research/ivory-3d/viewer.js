@@ -67,37 +67,19 @@ function unpack(s) {
   el.remove()
   return buf.subarray(0, off)
 }
-// The offline build folds IVORY_PARTS to null and keeps its base64 payload in the page.
-let received = 0
-const total =
-  IVORY_PARTS &&
-  Object.values(IVORY_PARTS)
-    .flat()
-    .reduce((sum, [, n]) => sum + n, 0)
-async function fetchPart([path, size]) {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      const response = await fetch(path, { cache: attempt ? 'reload' : 'default' })
-      if (!response.ok) throw new Error('HTTP ' + response.status)
-      const bytes = await response.arrayBuffer()
-      if (bytes.byteLength !== size) throw new Error('资源不完整')
-      received += size
-      if (!$('#loading i').hidden)
-        $('#loading span').textContent =
-          '正在载入 3D 模型 · ' + Math.floor((100 * received) / total) + '%'
-      return bytes
-    } catch (error) {
-      if (attempt) throw error
-    }
-  }
-}
 async function inflate(name) {
-  const parts = IVORY_PARTS ? await Promise.all(IVORY_PARTS[name].map(fetchPart)) : [unpack(name)]
-  return new Uint8Array(
-    await new Response(
-      new Blob(parts).stream().pipeThrough(new DecompressionStream('gzip')),
-    ).arrayBuffer(),
-  )
+  const stream = new Blob([unpack(name)]).stream().pipeThrough(new DecompressionStream('gzip'))
+  return new Uint8Array(await new Response(stream).arrayBuffer())
+}
+function fail(message) {
+  ready = false
+  loading.hidden = false
+  $('#loading i').hidden = true
+  $('#loading span').textContent = message
+  if (IVORY_PARTS) {
+    $('#meter').hidden = true
+    $('#retry').hidden = false
+  }
 }
 async function start() {
   gl = new T.WebGLRenderer({
@@ -111,32 +93,27 @@ async function start() {
   gl.outputColorSpace = T.SRGBColorSpace
   camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.01, 10)
   gl.debug.onShaderError = (ctx, program, vs, fs) => {
-    loading.hidden = false
-    $('#loading i').hidden = true
-    $('#loading span').textContent =
-      '材质载入失败 ' +
-      (ctx.getShaderInfoLog(vs) || ctx.getShaderInfoLog(fs) || ctx.getProgramInfoLog(program))
-    ready = false
+    console.error(
+      ctx.getShaderInfoLog(vs) || ctx.getShaderInfoLog(fs) || ctx.getProgramInfoLog(program),
+    )
+    fail('材质载入失败，请重试或更换浏览器')
   }
-  canvas.addEventListener('webglcontextlost', () => {
-    ready = false
-    loading.hidden = false
-    $('#loading i').hidden = true
-    $('#loading span').textContent = '图形上下文已丢失，请刷新页面重新载入。'
-  })
+  canvas.addEventListener('webglcontextlost', () => fail('图形上下文已丢失，请重新载入'))
   await tick()
-  const [data, transport, shade, flow] = await Promise.all(
-    ['model', 'transport', 'shade', 'flow'].map(inflate),
-  )
-  const save = $('#save')
-  save.onclick = () => {
-    const link = document.createElement('a')
-    link.download = 'Ivory-Refined-V4.6.glb'
-    link.href = URL.createObjectURL(new Blob([data], { type: 'model/gltf-binary' }))
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(link.href), 60000)
+  const [data, transport, shade, flow] = IVORY_PARTS
+    ? await (await import('./online.js')).onlineScene(loader)
+    : await Promise.all(['model', 'transport', 'shade', 'flow'].map(inflate))
+  if (!IVORY_PARTS) {
+    const save = $('#save')
+    save.onclick = () => {
+      const link = document.createElement('a')
+      link.download = 'Ivory-Refined-V4.6.glb'
+      link.href = URL.createObjectURL(new Blob([data], { type: 'model/gltf-binary' }))
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(link.href), 60000)
+    }
+    save.disabled = false
   }
-  save.disabled = false
   $('#loading span').textContent = '正在准备材质与灯光'
   await tick()
   const model = await loader.parseAsync(data.buffer, '')
@@ -160,6 +137,9 @@ async function start() {
   scene.traverse((o) => {
     if (o.isMesh && o.geometry.attributes.strandDir) ribbons.push(o)
   })
+  if (IVORY_PARTS && $('#orbit').dataset.deg !== undefined && shot !== 'back')
+    yaw = (Number($('#orbit').dataset.deg) * Math.PI) / 180
+  if ($('#loading i').hidden) return
   ready = true
   resize()
   refresh()
@@ -326,6 +306,11 @@ addEventListener('resize', resize)
 refresh()
 start().catch((e) => {
   console.error(e)
-  $('#loading i').hidden = true
-  $('#loading span').textContent = '无法载入，请用支持 WebGL 2 的桌面浏览器打开。 ' + e.message
+  fail(
+    IVORY_PARTS
+      ? e.message.includes('WebGL')
+        ? '当前浏览器无法开启 WebGL 2，请在系统浏览器打开'
+        : '3D 加载失败，请检查网络后重试'
+      : '无法载入，请用支持 WebGL 2 的桌面浏览器打开。 ' + e.message,
+  )
 })

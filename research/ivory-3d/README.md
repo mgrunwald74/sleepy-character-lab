@@ -22,7 +22,11 @@ npm run build
 
 ## Cloudflare Pages
 
-`npm run build:pages` 校验同一份离线资源，把压缩数据切成最大 8 MiB 的文件，输出到 `dist/`。网页会并行下载，失败的分片自动重试一次。首次打开约需下载 69 MiB。更换模型时应同步更新 `cover.jpg`。发布时只上传 `dist/`。
+网页默认加载约 3.8 MiB 的模型与光照资源。下载期间可以左右拖动查看 36 帧环绕预览，进入 3D 后保留旋转角度。页面同时下载最多三个分片，按已接收字节更新进度。单片连续 15 秒未收到数据会自动重试，最多重试两次。
+
+- 默认模式保留面部与睫毛网格，简化身体、发丝、绒饰及鞋履，压缩贴图。点击「高清」或打开[原版 3D](https://sleepy-ivory.pages.dev/?hd=1) 加载原始模型和材质（约 69 MiB）。
+- 两种模式的「下载 GLB」均提供已校验的 V4.6 原件。默认模式点击后才会额外传输约 67 MiB。
+- `npm run build:pages` 从离线页提取已校验的资源，使用 meshoptimizer、sharp 生成网页资源。更换模型时同步更新分享封面 `cover.jpg` 和预览 `orbit.webp`（6×6 帧，从正面开始每帧增加 10°）。发布时只上传生成的 `dist/`。
 
 ```sh
 npm run build:pages

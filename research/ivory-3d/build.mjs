@@ -23,7 +23,21 @@ if (input) {
   for (const key of Object.keys(checksums)) blocks[key] = readBlock(key, previous)
 }
 const dir = fileURLToPath(new URL('.', import.meta.url))
-const parts = online ? writeParts(blocks) : null
+let parts = null
+if (online) {
+  const { webModel } = await import('./preview.mjs')
+  const web = await webModel(blocks)
+  parts = {
+    web: writeParts(web, undefined, 768 * 1024),
+    full: writeParts(blocks),
+    digest: checksums.model,
+  }
+  console.log(
+    'Web model and lighting:',
+    Object.values(web).reduce((total, b) => total + b.length, 0),
+    'bytes',
+  )
+}
 const {
   outputFiles: [bundle],
 } = await build({
@@ -35,10 +49,18 @@ const {
   minify: true,
   write: false,
   charset: 'utf8',
-  banner: { js: '/*\n' + readFileSync(dir + 'node_modules/three/LICENSE', 'utf8') + '*/' },
+  banner: {
+    js:
+      '/*\n' +
+      readFileSync(dir + 'node_modules/three/LICENSE', 'utf8') +
+      (online ? readFileSync(dir + 'node_modules/meshoptimizer/LICENSE.md', 'utf8') : '') +
+      '*/',
+  },
 })
 const html = readFileSync(dir + 'viewer.html.in', 'utf8')
-  .replace('__MAIN__', () => bundle.text.replace(/<\/script/gi, '<\\/script'))
+  .replace('__MAIN__', () =>
+    online ? '__MAIN__' : bundle.text.replace(/<\/script/gi, '<\\/script'),
+  )
   .replace('__DATA__', () =>
     online
       ? ''
@@ -47,7 +69,7 @@ const html = readFileSync(dir + 'viewer.html.in', 'utf8')
           .join(''),
   )
 if (online) {
-  writeSite(html)
+  writeSite(html, bundle.text)
 } else {
   for (const key of Object.keys(checksums)) readBlock(key, html)
   const temp = fileURLToPath(page) + '.tmp'
